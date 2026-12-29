@@ -1,0 +1,10 @@
+// render.js ID... : build/ID.json + build/ID.wav -> ../ID/ID.mp4 y portada. CONC=vídeos a la vez. FOTO=t1,t2 solo saca fotogramas.
+const{chromium}=require('playwright'),fs=require('fs'),{spawn}=require('child_process'),path=require('path');const D=__dirname,FPS=30;
+(async()=>{const ids=process.argv.slice(2),b=await chromium.launch({args:['--allow-file-access-from-files']});let i=0;
+const uno=async id=>{const j=JSON.parse(fs.readFileSync(`${D}/build/${id}.json`)),p=await b.newPage({viewport:{width:1080,height:1920}});p.on('pageerror',e=>console.log(id,'ERROR',e.message));await p.goto('file://'+D+'/escena.html');await p.evaluate(v=>prep(v),j);
+ if(process.env.FOTO){for(const t of process.env.FOTO.split(',')){const x=t[0]=='%'?j.dur*t.slice(1)/100:+t;fs.writeFileSync(`${D}/build/${id}_${t.replace('%','p')}.jpg`,Buffer.from(await p.evaluate(x=>foto(x,.85),x),'base64'))}await p.close();return}
+ const o=path.join(D,'..',id);fs.mkdirSync(o,{recursive:true});fs.writeFileSync(`${o}/${id}_portada.png`,Buffer.from(await p.evaluate(()=>portada()),'base64'));
+ const f=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',''+FPS,'-i','-','-i',`${D}/build/${id}.wav`,'-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-preset','veryfast','-crf','21','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',`${o}/${id}.mp4`],{stdio:['pipe','inherit','inherit']});
+ const n=Math.round(j.dur*FPS);for(let k=0;k<n;k+=6){const r=await p.evaluate(([k,n])=>{const o=[];for(let q=k;q<Math.min(n,k+6);q++)o.push(foto(q/30,.93));return o},[k,n]);for(const x of r)if(!f.stdin.write(Buffer.from(x,'base64')))await new Promise(r=>f.stdin.once('drain',r))}
+ f.stdin.end();await new Promise((r,x)=>f.on('close',c=>c?x(Error(id)):r()));await p.close();console.log('OK',id,j.dur.toFixed(1))};
+await Promise.all([...Array(+process.env.CONC||3)].map(async()=>{while(i<ids.length){const id=ids[i++];try{await uno(id)}catch(e){console.log('FALLO',id,e.message)}}}));await b.close()})();
